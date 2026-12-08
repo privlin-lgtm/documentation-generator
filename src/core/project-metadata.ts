@@ -119,7 +119,7 @@ function setupCfgDescription(raw: string): string | null {
   return nonEmpty(match?.[1]);
 }
 
-/** Reads manifest files from `rootDir`. Missing or unreadable files are skipped. */
+/** Reads manifest files from `rootDir`. Missing files are skipped; any other read error (e.g. permissions) is thrown. */
 export async function readProjectMetadata(rootDir: string): Promise<ProjectMetadata> {
   const [packageJson, pyproject, setupCfg, setupPy, requirements] = await Promise.all(
     ["package.json", "pyproject.toml", "setup.cfg", "setup.py", "requirements.txt"].map((name) =>

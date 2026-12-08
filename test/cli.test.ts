@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProgram, type ProgramDeps } from "../src/cli.js";
@@ -126,6 +126,22 @@ describe("docgen generate (CLI)", () => {
       await run(["generate", dir, "--lang", "javascript"]);
       await run(["generate", dir, "--lang", "javascript", "--check"]);
       expect(process.exitCode).toBe(0);
+    });
+  });
+
+  it("--check lists an output path it can't read as drift instead of aborting", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
+      await mkdir(path.join(dir, "docs/api/index.md"), { recursive: true });
+
+      await run(["generate", dir, "--lang", "javascript", "--check"]);
+
+      expect(process.exitCode).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("out of date"));
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining(path.join(dir, "docs/api/index.md"))
+      );
     });
   });
 
@@ -294,6 +310,8 @@ describe("docgen generate (CLI): safe README writes", () => {
 
         expect(process.exitCode).toBe(1);
         expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("--force"));
+        // READMEs from docgen versions before the marker need one --force run.
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("earlier docgen version"));
         expect(await readFile(path.join(dir, "README.md"), "utf8")).toBe(HAND_WRITTEN);
         await expect(readFile(path.join(dir, "docs/api/index.md"), "utf8")).rejects.toThrow();
       }
@@ -426,5 +444,15 @@ describe("docgen generate (CLI): --llm", () => {
     });
 
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("ANTHROPIC_API_KEY"));
+  });
+
+  it("does not warn about --api-key when --llm is off, since the key isn't used", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
+      await run(["generate", dir, "--lang", "javascript", "--api-key", "sk-test"]);
+    });
+
+    expect(warnSpy).not.toHaveBeenCalled();
   });
 });

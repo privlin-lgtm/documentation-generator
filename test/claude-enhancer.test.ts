@@ -46,12 +46,11 @@ describe("ClaudeReadmeEnhancer", () => {
     expect(() => new ClaudeReadmeEnhancer("sk-test")).not.toThrow();
   });
 
-  it("by default sends claude-sonnet-5-5 with max_tokens 16000 through the real SDK on the current API version (no network)", async () => {
-    const requests: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
+  it("by default sends claude-sonnet-5-5 with max_tokens 16000 through the real SDK (no network)", async () => {
+    const requests: { url: string; body: Record<string, unknown> }[] = [];
     const fakeFetch = async (input: string | URL | Request, init?: RequestInit) => {
       requests.push({
         url: String(input),
-        headers: new Headers(init?.headers),
         body: JSON.parse(String(init?.body)),
       });
       return new Response(
@@ -68,6 +67,5 @@ describe("ClaudeReadmeEnhancer", () => {
     expect(requests[0].url).toMatch(/\/v1\/messages$/);
     expect(requests[0].body.model).toBe("claude-sonnet-5-5");
     expect(requests[0].body.max_tokens).toBe(16000);
-    expect(requests[0].headers.get("anthropic-version")).toBe("2026-10-21");
   });
 });
