@@ -1,7 +1,9 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createProgram } from "../src/cli.js";
+import { createProgram, type ProgramDeps } from "../src/cli.js";
+import { GENERATED_MARKER } from "../src/core/generated-marker.js";
+import { ClaudeReadmeEnhancer, type MessagesClient } from "../src/enhancers/claude-enhancer.js";
 import { findPythonExecutable } from "../src/parsers/python/python-parser.js";
 import { withTempDir } from "./helpers.js";
 
@@ -17,10 +19,30 @@ function pythonAvailable(): boolean {
   }
 }
 
-function run(args: string[]) {
+function run(args: string[], deps?: ProgramDeps) {
   // Commander's convention: argv[0]=exec, argv[1]=script, argv[2..]=actual args.
-  return createProgram().parseAsync(["node", "docgen", ...args]);
+  return createProgram(deps).parseAsync(["node", "docgen", ...args]);
 }
+
+/** An Anthropic client stand-in whose replies always stop with `stopReason`. */
+function clientStoppingWith(stopReason: string, text = "# Partial READ"): MessagesClient {
+  return {
+    messages: {
+      create: async () => ({
+        id: "msg_test",
+        type: "message",
+        role: "assistant",
+        model: "claude-sonnet-5-5",
+        stop_reason: stopReason,
+        stop_sequence: null,
+        content: [{ type: "text", text }],
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+    },
+  } as unknown as MessagesClient;
+}
+
+const HAND_WRITTEN = "# My carefully written README\n";
 
 describe("docgen generate (CLI)", () => {
   afterEach(() => {
@@ -272,5 +294,149 @@ describe("docgen generate (CLI)", () => {
         expect.stringContaining('No parser registered for language "cobol"')
       );
     });
+  });
+});
+
+describe("docgen generate (CLI): safe README writes", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.exitCode = 0;
+  });
+
+  it("refuses to overwrite a hand-written README.md, writes nothing, and exits 1", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await withTempDir(
+      { "a.js": "export function f() {}\n", "README.md": HAND_WRITTEN },
+      async (dir) => {
+        await run(["generate", dir, "--lang", "javascript"]);
+
+        expect(process.exitCode).toBe(1);
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("--force"));
+        expect(await readFile(path.join(dir, "README.md"), "utf8")).toBe(HAND_WRITTEN);
+        await expect(readFile(path.join(dir, "docs/api/index.md"), "utf8")).rejects.toThrow();
+      }
+    );
+  });
+
+  it("--force overwrites a hand-written README.md", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    await withTempDir(
+      { "a.js": "export function f() {}\n", "README.md": HAND_WRITTEN },
+      async (dir) => {
+        await run(["generate", dir, "--lang", "javascript", "--force"]);
+
+        expect(process.exitCode).toBe(0);
+        const readme = await readFile(path.join(dir, "README.md"), "utf8");
+        expect(readme).not.toContain("My carefully written README");
+        expect(readme.startsWith(GENERATED_MARKER)).toBe(true);
+      }
+    );
+  });
+
+  it("regenerates a README.md that docgen wrote earlier without needing --force", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
+      await run(["generate", dir, "--lang", "javascript"]);
+      const first = await readFile(path.join(dir, "README.md"), "utf8");
+      expect(first.startsWith(GENERATED_MARKER)).toBe(true);
+
+      await writeFile(path.join(dir, "b.js"), "export function g() {}\n", "utf8");
+      await run(["generate", dir, "--lang", "javascript"]);
+
+      expect(process.exitCode).toBe(0);
+      expect(await readFile(path.join(dir, "README.md"), "utf8")).toContain("function g()");
+    });
+  });
+
+  it("--api-only leaves a hand-written README.md alone and still writes API docs", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    await withTempDir(
+      { "a.js": "export function f() {}\n", "README.md": HAND_WRITTEN },
+      async (dir) => {
+        await run(["generate", dir, "--lang", "javascript", "--api-only"]);
+
+        expect(process.exitCode).toBe(0);
+        expect(await readFile(path.join(dir, "README.md"), "utf8")).toBe(HAND_WRITTEN);
+        await expect(readFile(path.join(dir, "docs/api/index.md"), "utf8")).resolves.toBeTruthy();
+      }
+    );
+  });
+});
+
+describe("docgen generate (CLI): --llm", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.exitCode = 0;
+  });
+
+  for (const stopReason of ["max_tokens", "refusal"]) {
+    it(`keeps the static README when Claude stops with ${stopReason}`, async () => {
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      await withTempDir(
+        { "a.js": "/** Demo module. */\nexport function f() {}\n" },
+        async (dir) => {
+          let enhancersCreated = 0;
+          await run(["generate", dir, "--lang", "javascript", "--llm"], {
+            createEnhancer: ({ model }) => {
+              enhancersCreated++;
+              return new ClaudeReadmeEnhancer({ client: clientStoppingWith(stopReason), model });
+            },
+          });
+
+          expect(enhancersCreated).toBe(1);
+
+          const readme = await readFile(path.join(dir, "README.md"), "utf8");
+          expect(readme).not.toContain("Partial READ");
+          expect(readme).toContain("function f()");
+          expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("falling back"));
+        }
+      );
+    });
+  }
+
+  it("passes --model through to the enhancer and defaults to claude-sonnet-5-5", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const seen: string[] = [];
+    const deps: ProgramDeps = {
+      createEnhancer: ({ model }) => {
+        seen.push(model);
+        return { enhanceReadme: async () => "# Enhanced" };
+      },
+    };
+    await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
+      await run(["generate", dir, "--lang", "javascript", "--llm"], deps);
+      await run(
+        ["generate", dir, "--lang", "javascript", "--llm", "--model", "claude-opus-5-5"],
+        deps
+      );
+    });
+
+    expect(seen).toEqual(["claude-sonnet-5-5", "claude-opus-5-5"]);
+  });
+
+  it("rejects --check combined with --llm, because LLM output differs every run", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
+      await run(["generate", dir, "--lang", "javascript", "--check", "--llm"]);
+
+      expect(process.exitCode).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("--check"));
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("--llm"));
+    });
+  });
+
+  it("warns that --api-key exposes the key in shell history and the process list", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
+      await run(["generate", dir, "--lang", "javascript", "--llm", "--api-key", "sk-test"], {
+        createEnhancer: () => ({ enhanceReadme: async () => "# Enhanced" }),
+      });
+    });
+
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("ANTHROPIC_API_KEY"));
   });
 });
