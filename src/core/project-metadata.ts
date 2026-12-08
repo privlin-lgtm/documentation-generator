@@ -1,5 +1,6 @@
-import { access, readFile } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import path from "node:path";
+import { readOptional } from "./fs-utils.js";
 
 /**
  * Facts read from manifest files in the project root (package.json,
@@ -15,14 +16,6 @@ export interface ProjectMetadata {
 }
 
 export const EMPTY_PROJECT_METADATA: ProjectMetadata = { description: null, installSteps: {} };
-
-async function readOptional(filePath: string): Promise<string | null> {
-  try {
-    return await readFile(filePath, "utf8");
-  } catch {
-    return null;
-  }
-}
 
 async function exists(filePath: string): Promise<boolean> {
   try {

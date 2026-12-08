@@ -3,9 +3,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProgram, type ProgramDeps } from "../src/cli.js";
 import { GENERATED_MARKER } from "../src/core/generated-marker.js";
-import { ClaudeReadmeEnhancer, type MessagesClient } from "../src/enhancers/claude-enhancer.js";
 import { findPythonExecutable } from "../src/parsers/python/python-parser.js";
-import { withTempDir } from "./helpers.js";
+import { fakeMessagesClient, withTempDir } from "./helpers.js";
 
 // A cold Python start can blow past vitest's 5 s default on a slow CI runner.
 const PYTHON_TEST_TIMEOUT_MS = 30_000;
@@ -22,24 +21,6 @@ function pythonAvailable(): boolean {
 function run(args: string[], deps?: ProgramDeps) {
   // Commander's convention: argv[0]=exec, argv[1]=script, argv[2..]=actual args.
   return createProgram(deps).parseAsync(["node", "docgen", ...args]);
-}
-
-/** An Anthropic client stand-in whose replies always stop with `stopReason`. */
-function clientStoppingWith(stopReason: string, text = "# Partial READ"): MessagesClient {
-  return {
-    messages: {
-      create: async () => ({
-        id: "msg_test",
-        type: "message",
-        role: "assistant",
-        model: "claude-sonnet-5-5",
-        stop_reason: stopReason,
-        stop_sequence: null,
-        content: [{ type: "text", text }],
-        usage: { input_tokens: 1, output_tokens: 1 },
-      }),
-    },
-  } as unknown as MessagesClient;
 }
 
 const HAND_WRITTEN = "# My carefully written README\n";
@@ -377,16 +358,15 @@ describe("docgen generate (CLI): --llm", () => {
       await withTempDir(
         { "a.js": "/** Demo module. */\nexport function f() {}\n" },
         async (dir) => {
-          let enhancersCreated = 0;
+          const { client, calls } = fakeMessagesClient({
+            stop_reason: stopReason,
+            text: "# Partial READ",
+          });
           await run(["generate", dir, "--lang", "javascript", "--llm"], {
-            createEnhancer: ({ model }) => {
-              enhancersCreated++;
-              return new ClaudeReadmeEnhancer({ client: clientStoppingWith(stopReason), model });
-            },
+            anthropicClient: client,
           });
 
-          expect(enhancersCreated).toBe(1);
-
+          expect(calls).toHaveLength(1);
           const readme = await readFile(path.join(dir, "README.md"), "utf8");
           expect(readme).not.toContain("Partial READ");
           expect(readme).toContain("function f()");
@@ -396,24 +376,32 @@ describe("docgen generate (CLI): --llm", () => {
     });
   }
 
-  it("passes --model through to the enhancer and defaults to claude-sonnet-5-5", async () => {
+  it("passes --model through to Claude and defaults to claude-sonnet-5-5", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
-    const seen: string[] = [];
-    const deps: ProgramDeps = {
-      createEnhancer: ({ model }) => {
-        seen.push(model);
-        return { enhanceReadme: async () => "# Enhanced" };
-      },
-    };
+    const { client, calls } = fakeMessagesClient({ stop_reason: "end_turn", text: "# Enhanced" });
     await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
-      await run(["generate", dir, "--lang", "javascript", "--llm"], deps);
-      await run(
-        ["generate", dir, "--lang", "javascript", "--llm", "--model", "claude-opus-5-5"],
-        deps
-      );
+      await run(["generate", dir, "--lang", "javascript", "--llm"], { anthropicClient: client });
+      await run(["generate", dir, "--lang", "javascript", "--llm", "--model", "claude-opus-5-5"], {
+        anthropicClient: client,
+      });
     });
 
-    expect(seen).toEqual(["claude-sonnet-5-5", "claude-opus-5-5"]);
+    expect(calls.map((c) => c.model)).toEqual(["claude-sonnet-5-5", "claude-opus-5-5"]);
+  });
+
+  it("does not call Claude when a hand-written README.md means nothing will be written", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { client, calls } = fakeMessagesClient({ stop_reason: "end_turn", text: "# Enhanced" });
+    await withTempDir(
+      { "a.js": "export function f() {}\n", "README.md": HAND_WRITTEN },
+      async (dir) => {
+        await run(["generate", dir, "--lang", "javascript", "--llm"], { anthropicClient: client });
+
+        expect(process.exitCode).toBe(1);
+        expect(calls).toHaveLength(0);
+      }
+    );
   });
 
   it("rejects --check combined with --llm, because LLM output differs every run", async () => {
@@ -433,7 +421,7 @@ describe("docgen generate (CLI): --llm", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
       await run(["generate", dir, "--lang", "javascript", "--llm", "--api-key", "sk-test"], {
-        createEnhancer: () => ({ enhanceReadme: async () => "# Enhanced" }),
+        anthropicClient: fakeMessagesClient({ stop_reason: "end_turn", text: "# Enhanced" }).client,
       });
     });
 
