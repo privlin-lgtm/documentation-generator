@@ -8,13 +8,23 @@ import { scanProject } from "./core/project-scanner.js";
 import { readProjectMetadata } from "./core/project-metadata.js";
 import { generateStaticReadme } from "./generators/readme-generator.js";
 import { generateApiDocs, generateApiIndex } from "./generators/api-doc-generator.js";
-import { ClaudeReadmeEnhancer } from "./enhancers/claude-enhancer.js";
+import { ClaudeReadmeEnhancer, DEFAULT_MODEL } from "./enhancers/claude-enhancer.js";
+import type { ReadmeEnhancer } from "./enhancers/enhancer.interface.js";
+import { hasGeneratedMarker, withGeneratedMarker } from "./core/generated-marker.js";
 import { supportedLanguages } from "./parsers/registry.js";
 
 interface PlannedWrite {
   filePath: string;
   content: string;
 }
+
+/** Seams for tests. Production code uses the defaults. */
+export interface ProgramDeps {
+  createEnhancer?: (options: { apiKey?: string; model: string }) => ReadmeEnhancer;
+}
+
+const defaultCreateEnhancer: NonNullable<ProgramDeps["createEnhancer"]> = (options) =>
+  new ClaudeReadmeEnhancer(options);
 
 /** "auto" scans every registered language; a comma-separated list scans exactly those. */
 function resolveLanguages(langOpt: string): string[] {
@@ -23,6 +33,14 @@ function resolveLanguages(langOpt: string): string[] {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+async function readIfExists(filePath: string): Promise<string | null> {
+  try {
+    return await readFile(filePath, "utf8");
+  } catch {
+    return null;
+  }
 }
 
 async function fileMatches(filePath: string, expectedContent: string): Promise<boolean> {
@@ -35,7 +53,8 @@ async function fileMatches(filePath: string, expectedContent: string): Promise<b
 
 /** Builds a fresh CLI program. Exported (rather than a module-level singleton)
  * so tests can invoke isolated runs without option state leaking between them. */
-export function createProgram(): Command {
+export function createProgram(deps: ProgramDeps = {}): Command {
+  const createEnhancer = deps.createEnhancer ?? defaultCreateEnhancer;
   const program = new Command();
 
   program
@@ -54,7 +73,12 @@ export function createProgram(): Command {
     )
     .option("-o, --out <dir>", "output directory for API docs", "docs/api")
     .option("--llm", "enhance the README using the Claude API (requires ANTHROPIC_API_KEY)", false)
-    .option("--api-key <key>", "Anthropic API key (overrides ANTHROPIC_API_KEY env var)")
+    .option(
+      "--api-key <key>",
+      "Anthropic API key (overrides ANTHROPIC_API_KEY env var; prefer the env var, since a flag shows up in shell history and the process list)"
+    )
+    .option("--model <model>", "Claude model used by --llm", DEFAULT_MODEL)
+    .option("--force", "overwrite an existing README.md even if docgen did not generate it", false)
     .option("--readme-only", "only generate README.md", false)
     .option("--api-only", "only generate API docs", false)
     .option(
@@ -69,6 +93,24 @@ export function createProgram(): Command {
         );
         process.exitCode = 1;
         return;
+      }
+
+      if (opts.check && opts.llm) {
+        console.error(
+          pc.red(
+            "--check and --llm can't be combined: LLM output differs on every run, so the check could never pass."
+          )
+        );
+        process.exitCode = 1;
+        return;
+      }
+
+      if (opts.apiKey) {
+        console.warn(
+          pc.yellow(
+            "Warning: --api-key leaves the key in your shell history and the process list. Prefer setting ANTHROPIC_API_KEY."
+          )
+        );
       }
 
       try {
@@ -86,7 +128,7 @@ export function createProgram(): Command {
           if (opts.llm) {
             try {
               console.log(pc.cyan("Enhancing README with Claude..."));
-              const enhancer = new ClaudeReadmeEnhancer(opts.apiKey);
+              const enhancer = createEnhancer({ apiKey: opts.apiKey, model: opts.model });
               readme = await enhancer.enhanceReadme(structure, readme);
             } catch (err) {
               console.warn(
@@ -97,7 +139,10 @@ export function createProgram(): Command {
             }
           }
 
-          writes.push({ filePath: path.join(structure.rootDir, "README.md"), content: readme });
+          writes.push({
+            filePath: path.join(structure.rootDir, "README.md"),
+            content: withGeneratedMarker(readme),
+          });
         }
 
         if (!opts.readmeOnly) {
@@ -135,6 +180,23 @@ export function createProgram(): Command {
             console.log(pc.green(`Docs are up to date (checked ${writes.length} file(s)).`));
           }
           return;
+        }
+
+        // Never replace a README a person wrote: only one docgen generated
+        // (it starts with the marker) is overwritten, unless --force.
+        if (!opts.apiOnly && !opts.force) {
+          const readmePath = path.join(structure.rootDir, "README.md");
+          const existing = await readIfExists(readmePath);
+          if (existing !== null && !hasGeneratedMarker(existing)) {
+            console.error(
+              pc.red(
+                `${readmePath} exists and was not generated by docgen, so it was left alone and nothing was written. ` +
+                  "Re-run with --force to overwrite it, or use --api-only to generate only the API docs."
+              )
+            );
+            process.exitCode = 1;
+            return;
+          }
         }
 
         for (const write of writes) {
