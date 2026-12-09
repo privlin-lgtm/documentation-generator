@@ -38,7 +38,6 @@ export function makeModule(overrides: Partial<ScannedModule> = {}): ScannedModul
   };
 }
 
-/** A canned Anthropic Messages API reply, shaped like the real response body. */
 export function fakeMessage(reply: { stop_reason: string; text?: string }) {
   return {
     id: "msg_test",
@@ -52,7 +51,6 @@ export function fakeMessage(reply: { stop_reason: string; text?: string }) {
   };
 }
 
-/** A stand-in for the Anthropic client that records each request and returns `fakeMessage(reply)`. */
 export function fakeMessagesClient(reply: { stop_reason: string; text?: string }) {
   const calls: MessageCreateParams[] = [];
   const client = {

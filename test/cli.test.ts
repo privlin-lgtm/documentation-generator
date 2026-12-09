@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProgram, type ProgramDeps } from "../src/cli.js";
@@ -297,7 +297,6 @@ describe("docgen generate (CLI): safe README writes", () => {
 
         expect(process.exitCode).toBe(1);
         expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("--force"));
-        // READMEs from docgen versions before the marker need one --force run.
         expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("earlier docgen version"));
         expect(await readFile(path.join(dir, "README.md"), "utf8")).toBe(HAND_WRITTEN);
         await expect(readFile(path.join(dir, "docs/api/index.md"), "utf8")).rejects.toThrow();
@@ -406,6 +405,7 @@ describe("docgen generate (CLI): --llm", () => {
       expect(process.exitCode).toBe(1);
       expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("--check"));
       expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("--llm"));
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("--check --api-only"));
     });
   });
 
@@ -428,5 +428,52 @@ describe("docgen generate (CLI): --llm", () => {
 
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("ANTHROPIC_API_KEY"));
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("ignored without --llm"));
+  });
+
+  it("rejects an empty --model", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
+      await run(["generate", dir, "--lang", "javascript", "--llm", "--model", " "]);
+
+      expect(process.exitCode).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("--model"));
+      await expect(readFile(path.join(dir, "README.md"), "utf8")).rejects.toThrow();
+    });
+  });
+
+  it("warns that --model is ignored without --llm", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
+      await run(["generate", dir, "--lang", "javascript", "--model", "claude-opus-5-5"]);
+    });
+
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("--model is ignored without --llm")
+    );
+  });
+});
+
+describe("docgen generate (CLI): project path", () => {
+  it("fails without writing anything when the project path doesn't exist", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await withTempDir({}, async (dir) => {
+      const missing = path.join(dir, "typo-dir");
+
+      await run(["generate", missing, "--lang", "javascript"]);
+
+      expect(process.exitCode).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("not a directory"));
+      await expect(readdir(missing)).rejects.toThrow();
+    });
+  });
+
+  it("fails when the project path is a file", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await withTempDir({ "a.js": "" }, async (dir) => {
+      await run(["generate", path.join(dir, "a.js"), "--lang", "javascript"]);
+
+      expect(process.exitCode).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("not a directory"));
+    });
   });
 });

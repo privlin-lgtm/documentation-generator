@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { Command } from "commander";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import pc from "picocolors";
@@ -37,6 +37,15 @@ function resolveLanguages(langOpt: string): string[] {
 
 async function fileMatches(filePath: string, expectedContent: string): Promise<boolean> {
   return (await readOptional(filePath)) === expectedContent;
+}
+
+async function isDirectory(dirPath: string): Promise<boolean> {
+  try {
+    return (await stat(dirPath)).isDirectory();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw err;
+  }
 }
 
 function fail(message: string): void {
@@ -78,15 +87,24 @@ export function createProgram(deps: ProgramDeps = {}): Command {
       "compare generated docs against what's on disk and exit 1 on drift, without writing anything",
       false
     )
-    .action(async (projectPath: string, opts) => {
+    .action(async (projectPath: string, opts, command: Command) => {
       if (opts.apiOnly && opts.readmeOnly) {
         return fail("--readme-only and --api-only are mutually exclusive; pass at most one.");
       }
 
       if (opts.check && opts.llm) {
         return fail(
-          "--check and --llm can't be combined: LLM output differs on every run, so the check could never pass."
+          "--check and --llm can't be combined: LLM output differs on every run, so the check could never pass. " +
+            "To check a project whose README was written with --llm, run --check --api-only."
         );
+      }
+
+      if (!opts.model.trim()) {
+        return fail("--model needs a model name, e.g. claude-sonnet-5-5.");
+      }
+
+      if (command.getOptionValueSource("model") === "cli" && !opts.llm) {
+        console.warn(pc.yellow("Warning: --model is ignored without --llm."));
       }
 
       if (opts.apiKey) {
@@ -99,8 +117,11 @@ export function createProgram(deps: ProgramDeps = {}): Command {
       }
 
       try {
-        // scanProject resolves the root the same way, so this is the README it would write.
-        const readmePath = path.join(path.resolve(projectPath), "README.md");
+        const rootDir = path.resolve(projectPath);
+        if (!(await isDirectory(rootDir))) {
+          return fail(`${rootDir} is not a directory. Pass the path of the project to scan.`);
+        }
+        const readmePath = path.join(rootDir, "README.md");
 
         if (!opts.apiOnly && !opts.check && !opts.force) {
           const existing = await readOptional(readmePath);
@@ -114,7 +135,7 @@ export function createProgram(deps: ProgramDeps = {}): Command {
         }
 
         const languages = resolveLanguages(opts.lang);
-        console.log(pc.cyan(`Scanning ${path.resolve(projectPath)} (${languages.join(", ")})...`));
+        console.log(pc.cyan(`Scanning ${rootDir} (${languages.join(", ")})...`));
         const structure = await scanProject(projectPath, languages);
         console.log(pc.dim(`Found ${structure.modules.length} module(s).`));
 

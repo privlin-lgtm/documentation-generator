@@ -1,7 +1,7 @@
 import fg from "fast-glob";
 import ignore from "ignore";
-import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { readOptional } from "./fs-utils.js";
 
 const DEFAULT_IGNORES = [
   "**/node_modules/**",
@@ -17,12 +17,8 @@ const DEFAULT_IGNORES = [
 /** Finds files matching `patterns` under `rootDir`, respecting the project's .gitignore. */
 export async function findSourceFiles(rootDir: string, patterns: string[]): Promise<string[]> {
   const ig = ignore();
-  try {
-    const gitignore = await readFile(path.join(rootDir, ".gitignore"), "utf8");
-    ig.add(gitignore);
-  } catch {
-    // No .gitignore present; proceed without extra rules.
-  }
+  const gitignore = await readOptional(path.join(rootDir, ".gitignore"));
+  if (gitignore !== null) ig.add(gitignore);
 
   const matches = await fg(patterns, {
     cwd: rootDir,

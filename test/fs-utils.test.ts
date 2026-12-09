@@ -13,7 +13,6 @@ describe("readOptional", () => {
 
   it("throws other read errors instead of swallowing them", async () => {
     await withTempDir({}, async (dir) => {
-      // Reading a directory fails with EISDIR, not ENOENT.
       await expect(readOptional(dir)).rejects.toThrow();
     });
   });

@@ -222,11 +222,11 @@ npm run dev -- generate <path-to-project>
 | `-o, --out <dir>`        | Output directory for API docs (relative to project root)                  | `docs/api` |
 | `--llm`                  | Enhance the README using the Claude API                                   | off        |
 | `--api-key <key>`        | Anthropic API key (overrides `ANTHROPIC_API_KEY`). Prefer the env var: a flag lands in shell history and the process list, and docgen warns when it's used | —          |
-| `--model <model>`        | Claude model used by `--llm`                                              | `claude-sonnet-5-5` |
+| `--model <model>`        | Claude model used by `--llm` (ignored, with a warning, without it)                                              | `claude-sonnet-5-5` |
 | `--force`                | Overwrite an existing `README.md` that docgen didn't generate             | off        |
 | `--readme-only`          | Only generate `README.md`                                                 | off        |
 | `--api-only`             | Only generate API docs                                                    | off        |
-| `--check`                | Compare generated docs against what's on disk; exit 1 on drift, write nothing. Can't be combined with `--llm` | off    |
+| `--check`                | Compare generated docs against what's on disk; exit 1 on drift, write nothing. Can't be combined with `--llm`; for a README written with `--llm`, use `--check --api-only` | off    |
 
 ### Examples
 
