@@ -1,5 +1,6 @@
-import { access, readFile } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import path from "node:path";
+import { readOptional } from "./fs-utils.js";
 
 /**
  * Facts read from manifest files in the project root (package.json,
@@ -15,14 +16,6 @@ export interface ProjectMetadata {
 }
 
 export const EMPTY_PROJECT_METADATA: ProjectMetadata = { description: null, installSteps: {} };
-
-async function readOptional(filePath: string): Promise<string | null> {
-  try {
-    return await readFile(filePath, "utf8");
-  } catch {
-    return null;
-  }
-}
 
 async function exists(filePath: string): Promise<boolean> {
   try {
@@ -126,7 +119,7 @@ function setupCfgDescription(raw: string): string | null {
   return nonEmpty(match?.[1]);
 }
 
-/** Reads manifest files from `rootDir`. Missing or unreadable files are skipped. */
+/** Reads manifest files from `rootDir`. Missing files are skipped; any other read error (e.g. permissions) is thrown. */
 export async function readProjectMetadata(rootDir: string): Promise<ProjectMetadata> {
   const [packageJson, pyproject, setupCfg, setupPy, requirements] = await Promise.all(
     ["package.json", "pyproject.toml", "setup.cfg", "setup.py", "requirements.txt"].map((name) =>

@@ -2,7 +2,17 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { ProjectStructure } from "../types.js";
 import type { ReadmeEnhancer } from "./enhancer.interface.js";
 
-const MODEL = "claude-sonnet-5";
+export const DEFAULT_MODEL = "claude-sonnet-5-5";
+
+const MAX_TOKENS = 16000;
+
+export type MessagesClient = { messages: Pick<Anthropic["messages"], "create"> };
+
+export interface ClaudeReadmeEnhancerOptions {
+  apiKey?: string;
+  model?: string;
+  client?: MessagesClient;
+}
 
 function summarizeStructureForPrompt(structure: ProjectStructure): string {
   const parts: string[] = [`Languages: ${structure.languages.join(", ")}`];
@@ -26,10 +36,18 @@ function summarizeStructureForPrompt(structure: ProjectStructure): string {
 
 /** Uses the Claude API to rewrite the static README draft with clearer prose. Requires ANTHROPIC_API_KEY. */
 export class ClaudeReadmeEnhancer implements ReadmeEnhancer {
-  private client: Anthropic;
+  private client: MessagesClient;
+  private model: string;
 
-  constructor(apiKey?: string) {
-    const key = apiKey ?? process.env.ANTHROPIC_API_KEY;
+  constructor(options: ClaudeReadmeEnhancerOptions | string = {}) {
+    const opts = typeof options === "string" ? { apiKey: options } : options;
+    this.model = opts.model ?? DEFAULT_MODEL;
+
+    if (opts.client) {
+      this.client = opts.client;
+      return;
+    }
+    const key = opts.apiKey ?? process.env.ANTHROPIC_API_KEY;
     if (!key) {
       throw new Error(
         "ANTHROPIC_API_KEY is not set. Set it in your environment or pass --api-key to enable LLM enhancement."
@@ -42,8 +60,8 @@ export class ClaudeReadmeEnhancer implements ReadmeEnhancer {
     const structureSummary = summarizeStructureForPrompt(structure);
 
     const response = await this.client.messages.create({
-      model: MODEL,
-      max_tokens: 2048,
+      model: this.model,
+      max_tokens: MAX_TOKENS,
       messages: [
         {
           role: "user",
@@ -62,6 +80,12 @@ export class ClaudeReadmeEnhancer implements ReadmeEnhancer {
         },
       ],
     });
+
+    if (response.stop_reason !== "end_turn") {
+      throw new Error(
+        `Claude did not finish the README (stop_reason: ${response.stop_reason ?? "unknown"}).`
+      );
+    }
 
     const textBlock = response.content.find((block) => block.type === "text");
     if (!textBlock || textBlock.type !== "text") {

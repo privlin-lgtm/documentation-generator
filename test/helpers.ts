@@ -1,7 +1,10 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { MessagesClient } from "../src/enhancers/claude-enhancer.js";
 import type { ScannedModule } from "../src/types.js";
+
+type MessageCreateParams = Parameters<MessagesClient["messages"]["create"]>[0];
 
 /** Writes `files` into a fresh temp dir, runs `fn`, then deletes the dir. */
 export async function withTempDir(
@@ -33,4 +36,30 @@ export function makeModule(overrides: Partial<ScannedModule> = {}): ScannedModul
     language: "python",
     ...overrides,
   };
+}
+
+export function fakeMessage(reply: { stop_reason: string; text?: string }) {
+  return {
+    id: "msg_test",
+    type: "message",
+    role: "assistant",
+    model: "claude-sonnet-5-5",
+    stop_reason: reply.stop_reason,
+    stop_sequence: null,
+    content: reply.text === undefined ? [] : [{ type: "text", text: reply.text }],
+    usage: { input_tokens: 1, output_tokens: 1 },
+  };
+}
+
+export function fakeMessagesClient(reply: { stop_reason: string; text?: string }) {
+  const calls: MessageCreateParams[] = [];
+  const client = {
+    messages: {
+      create: async (params: MessageCreateParams) => {
+        calls.push(params);
+        return fakeMessage(reply);
+      },
+    },
+  } as unknown as MessagesClient;
+  return { client, calls };
 }
