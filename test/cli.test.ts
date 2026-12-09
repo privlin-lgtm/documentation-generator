@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProgram, type ProgramDeps } from "../src/cli.js";
 import { GENERATED_MARKER } from "../src/core/generated-marker.js";
 import { findPythonExecutable } from "../src/parsers/python/python-parser.js";
@@ -23,16 +23,19 @@ function run(args: string[], deps?: ProgramDeps) {
   return createProgram(deps).parseAsync(["node", "docgen", ...args]);
 }
 
+beforeEach(() => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  process.exitCode = 0;
+});
+
 const HAND_WRITTEN = "# My carefully written README\n";
 
 describe("docgen generate (CLI)", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-    process.exitCode = 0;
-  });
-
   it("writes README.md and namespaced-free API docs for a single-language project", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     await withTempDir(
       {
         "index.js": [
@@ -69,7 +72,6 @@ describe("docgen generate (CLI)", () => {
   });
 
   it("uses package.json for the description when the code has no docstring", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     await withTempDir(
       {
         "package.json": JSON.stringify({ name: "demo", description: "Demo from package.json." }),
@@ -98,7 +100,6 @@ describe("docgen generate (CLI)", () => {
   });
 
   it("--readme-only skips API docs; --api-only skips the README", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
       await run(["generate", dir, "--lang", "javascript", "--readme-only"]);
       await expect(readFile(path.join(dir, "README.md"), "utf8")).resolves.toBeTruthy();
@@ -113,7 +114,6 @@ describe("docgen generate (CLI)", () => {
   });
 
   it("--check reports drift without writing, then reports up to date after a real run", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await withTempDir({ "a.js": "export function f() { return 1; }\n" }, async (dir) => {
@@ -129,8 +129,7 @@ describe("docgen generate (CLI)", () => {
     });
   });
 
-  it("--check lists an output path it can't read as drift instead of aborting", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
+  it("--check reports the real error for an output path it can't read, not drift", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
       await mkdir(path.join(dir, "docs/api/index.md"), { recursive: true });
@@ -138,17 +137,14 @@ describe("docgen generate (CLI)", () => {
       await run(["generate", dir, "--lang", "javascript", "--check"]);
 
       expect(process.exitCode).toBe(1);
-      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("out of date"));
-      expect(errorSpy).toHaveBeenCalledWith(
-        expect.stringContaining(path.join(dir, "docs/api/index.md"))
-      );
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("EISDIR"));
+      expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining("out of date"));
     });
   });
 
   it.skipIf(!pythonAvailable())(
     "merges Python and JavaScript modules when scanning both languages",
     async () => {
-      vi.spyOn(console, "log").mockImplementation(() => {});
       await withTempDir(
         {
           "app.py":
@@ -180,7 +176,6 @@ describe("docgen generate (CLI)", () => {
   it.skipIf(!pythonAvailable())(
     "scans JavaScript, TypeScript and Python together with --lang auto",
     async () => {
-      vi.spyOn(console, "log").mockImplementation(() => {});
       await withTempDir(
         {
           "app.py": 'def add(a: int, b: int) -> int:\n    """Adds."""\n    return a + b\n',
@@ -236,7 +231,6 @@ describe("docgen generate (CLI)", () => {
   it.skipIf(!pythonAvailable())(
     "uses the detected package manager and leads with the main language",
     async () => {
-      vi.spyOn(console, "log").mockImplementation(() => {});
       await withTempDir(
         {
           "package.json": JSON.stringify({ name: "shop" }),
@@ -283,7 +277,6 @@ describe("docgen generate (CLI)", () => {
 
   it("reports an error and exits 1 for an unsupported language", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(console, "log").mockImplementation(() => {});
     await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
       await run(["generate", dir, "--lang", "cobol"]);
       expect(process.exitCode).toBe(1);
@@ -295,13 +288,7 @@ describe("docgen generate (CLI)", () => {
 });
 
 describe("docgen generate (CLI): safe README writes", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-    process.exitCode = 0;
-  });
-
   it("refuses to overwrite a hand-written README.md, writes nothing, and exits 1", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     await withTempDir(
       { "a.js": "export function f() {}\n", "README.md": HAND_WRITTEN },
@@ -319,7 +306,6 @@ describe("docgen generate (CLI): safe README writes", () => {
   });
 
   it("--force overwrites a hand-written README.md", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     await withTempDir(
       { "a.js": "export function f() {}\n", "README.md": HAND_WRITTEN },
       async (dir) => {
@@ -334,7 +320,6 @@ describe("docgen generate (CLI): safe README writes", () => {
   });
 
   it("regenerates a README.md that docgen wrote earlier without needing --force", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
       await run(["generate", dir, "--lang", "javascript"]);
       const first = await readFile(path.join(dir, "README.md"), "utf8");
@@ -349,7 +334,6 @@ describe("docgen generate (CLI): safe README writes", () => {
   });
 
   it("--api-only leaves a hand-written README.md alone and still writes API docs", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     await withTempDir(
       { "a.js": "export function f() {}\n", "README.md": HAND_WRITTEN },
       async (dir) => {
@@ -364,14 +348,8 @@ describe("docgen generate (CLI): safe README writes", () => {
 });
 
 describe("docgen generate (CLI): --llm", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-    process.exitCode = 0;
-  });
-
   for (const stopReason of ["max_tokens", "refusal"]) {
     it(`keeps the static README when Claude stops with ${stopReason}`, async () => {
-      vi.spyOn(console, "log").mockImplementation(() => {});
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
       await withTempDir(
         { "a.js": "/** Demo module. */\nexport function f() {}\n" },
@@ -395,7 +373,6 @@ describe("docgen generate (CLI): --llm", () => {
   }
 
   it("passes --model through to Claude and defaults to claude-sonnet-5-5", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     const { client, calls } = fakeMessagesClient({ stop_reason: "end_turn", text: "# Enhanced" });
     await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
       await run(["generate", dir, "--lang", "javascript", "--llm"], { anthropicClient: client });
@@ -408,7 +385,6 @@ describe("docgen generate (CLI): --llm", () => {
   });
 
   it("does not call Claude when a hand-written README.md means nothing will be written", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { client, calls } = fakeMessagesClient({ stop_reason: "end_turn", text: "# Enhanced" });
     await withTempDir(
@@ -424,7 +400,6 @@ describe("docgen generate (CLI): --llm", () => {
 
   it("rejects --check combined with --llm, because LLM output differs every run", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(console, "log").mockImplementation(() => {});
     await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
       await run(["generate", dir, "--lang", "javascript", "--check", "--llm"]);
 
@@ -435,7 +410,6 @@ describe("docgen generate (CLI): --llm", () => {
   });
 
   it("warns that --api-key exposes the key in shell history and the process list", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
       await run(["generate", dir, "--lang", "javascript", "--llm", "--api-key", "sk-test"], {
@@ -446,13 +420,13 @@ describe("docgen generate (CLI): --llm", () => {
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("ANTHROPIC_API_KEY"));
   });
 
-  it("does not warn about --api-key when --llm is off, since the key isn't used", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
+  it("still warns about --api-key without --llm, and says the key is ignored", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
       await run(["generate", dir, "--lang", "javascript", "--api-key", "sk-test"]);
     });
 
-    expect(warnSpy).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("ANTHROPIC_API_KEY"));
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("ignored without --llm"));
   });
 });

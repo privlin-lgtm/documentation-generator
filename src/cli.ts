@@ -22,9 +22,7 @@ interface PlannedWrite {
   content: string;
 }
 
-/** Seams for tests. Production code uses the defaults. */
 export interface ProgramDeps {
-  /** Used by --llm instead of a client built from the API key. */
   anthropicClient?: MessagesClient;
 }
 
@@ -37,16 +35,10 @@ function resolveLanguages(langOpt: string): string[] {
     .filter(Boolean);
 }
 
-/** False when the file is missing, differs, or can't be read: --check reports all of those as drift. */
 async function fileMatches(filePath: string, expectedContent: string): Promise<boolean> {
-  try {
-    return (await readOptional(filePath)) === expectedContent;
-  } catch {
-    return false;
-  }
+  return (await readOptional(filePath)) === expectedContent;
 }
 
-/** Prints `message` as an error and marks the run as failed. */
 function fail(message: string): void {
   console.error(pc.red(message));
   process.exitCode = 1;
@@ -97,10 +89,11 @@ export function createProgram(deps: ProgramDeps = {}): Command {
         );
       }
 
-      if (opts.apiKey && opts.llm) {
+      if (opts.apiKey) {
         console.warn(
           pc.yellow(
-            "Warning: --api-key leaves the key in your shell history and the process list. Prefer setting ANTHROPIC_API_KEY."
+            "Warning: --api-key leaves the key in your shell history and the process list. Prefer setting ANTHROPIC_API_KEY." +
+              (opts.llm ? "" : " The key is ignored without --llm.")
           )
         );
       }
@@ -109,9 +102,6 @@ export function createProgram(deps: ProgramDeps = {}): Command {
         // scanProject resolves the root the same way, so this is the README it would write.
         const readmePath = path.join(path.resolve(projectPath), "README.md");
 
-        // Never replace a README a person wrote: only one docgen generated (it
-        // starts with the marker) is overwritten, unless --force. Checked before
-        // scanning so a refused run does no work (and no --llm call).
         if (!opts.apiOnly && !opts.check && !opts.force) {
           const existing = await readOptional(readmePath);
           if (existing !== null && !hasGeneratedMarker(existing)) {

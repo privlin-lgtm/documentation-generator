@@ -2,24 +2,15 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { ProjectStructure } from "../types.js";
 import type { ReadmeEnhancer } from "./enhancer.interface.js";
 
-/** Model the --llm rewrite calls unless --model says otherwise. */
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
 
-/**
- * Room for a long README. 16000 stays under the SDK's limit for a
- * non-streaming request; a reply that still hits it is rejected below.
- */
 const MAX_TOKENS = 16000;
 
-/** The part of the Anthropic client the enhancer uses, so tests can pass a fake. */
 export type MessagesClient = { messages: Pick<Anthropic["messages"], "create"> };
 
 export interface ClaudeReadmeEnhancerOptions {
-  /** Defaults to the ANTHROPIC_API_KEY environment variable. Ignored when `client` is given. */
   apiKey?: string;
-  /** Defaults to DEFAULT_MODEL. */
   model?: string;
-  /** A ready client to use instead of building one from `apiKey`. */
   client?: MessagesClient;
 }
 
@@ -48,7 +39,6 @@ export class ClaudeReadmeEnhancer implements ReadmeEnhancer {
   private client: MessagesClient;
   private model: string;
 
-  /** Accepts an options object, or a bare API key string as in earlier versions. */
   constructor(options: ClaudeReadmeEnhancerOptions | string = {}) {
     const opts = typeof options === "string" ? { apiKey: options } : options;
     this.model = opts.model ?? DEFAULT_MODEL;
@@ -91,8 +81,6 @@ export class ClaudeReadmeEnhancer implements ReadmeEnhancer {
       ],
     });
 
-    // Anything but a natural finish (max_tokens = cut off mid-README, refusal,
-    // ...) must not be written as the README; the CLI falls back to the draft.
     if (response.stop_reason !== "end_turn") {
       throw new Error(
         `Claude did not finish the README (stop_reason: ${response.stop_reason ?? "unknown"}).`

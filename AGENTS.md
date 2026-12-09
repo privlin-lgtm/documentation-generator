@@ -20,8 +20,7 @@ Python parser tests.
 | `npm audit` | `found 0 vulnerabilities` |
 | `npm audit --omit=dev --audit-level=high` | `found 0 vulnerabilities` (this one runs in CI) |
 
-CI (`.github/workflows/ci.yml`) runs `npm ci`, the production audit, typecheck, lint,
-format:check, test and build on Node 20.
+CI runs the steps in `.github/workflows/ci.yml` on every push and PR.
 
 ## Layout and boundaries
 

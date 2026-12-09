@@ -39,12 +39,12 @@ export function makeModule(overrides: Partial<ScannedModule> = {}): ScannedModul
 }
 
 /** A canned Anthropic Messages API reply, shaped like the real response body. */
-export function fakeMessage(reply: { stop_reason: string; text?: string; model?: string }) {
+export function fakeMessage(reply: { stop_reason: string; text?: string }) {
   return {
     id: "msg_test",
     type: "message",
     role: "assistant",
-    model: reply.model ?? "claude-sonnet-5-5",
+    model: "claude-sonnet-5-5",
     stop_reason: reply.stop_reason,
     stop_sequence: null,
     content: reply.text === undefined ? [] : [{ type: "text", text: reply.text }],
@@ -59,7 +59,7 @@ export function fakeMessagesClient(reply: { stop_reason: string; text?: string }
     messages: {
       create: async (params: MessageCreateParams) => {
         calls.push(params);
-        return fakeMessage({ ...reply, model: params.model });
+        return fakeMessage(reply);
       },
     },
   } as unknown as MessagesClient;

@@ -15,8 +15,8 @@ docs are stale.
 
 ## In scope
 
-- Scanning Python (`.py`), JavaScript (`.js`, `.jsx`, `.mjs`, `.cjs`) and TypeScript
-  (`.ts`, `.tsx`, `.mts`, `.cts`, skipping `.d.ts`) source, one language or all of them in one run.
+- Scanning Python, JavaScript and TypeScript source (file extensions are listed in the
+  README), one language or all of them in one run.
 - Generating `README.md` (description, install steps from the project's manifests and package
   manager, project structure, API highlights) and `docs/api/index.md` plus one Markdown file
   per module.

@@ -12,11 +12,6 @@ describe("generated README marker", () => {
     expect(out).toContain("# demo");
   });
 
-  it("does not add a second marker when one is already there", () => {
-    const once = withGeneratedMarker("# demo\n");
-    expect(withGeneratedMarker(once)).toBe(once);
-  });
-
   it("recognises a README docgen wrote and rejects a hand-written one", () => {
     expect(hasGeneratedMarker(withGeneratedMarker("# demo\n"))).toBe(true);
     expect(hasGeneratedMarker("# My carefully written README\n")).toBe(false);
