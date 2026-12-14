@@ -61,7 +61,7 @@ CI runs the steps in `.github/workflows/ci.yml` on every push and PR.
 - Stay on vitest 4. vitest 5 needs Node `^22.12.0 || ^24.0.0 || >=26.0.0`, and CI runs
   Node 20.
 - Tests that spawn Python need room for a cold interpreter start; vitest's 5 s default timed
-  out on CI. Reuse `PYTHON_TEST_TIMEOUT_MS` (30 s) from `test/python-parser.test.ts` and
-  `test/cli.test.ts`.
+  out on CI. Give them the same 30 s timeout as the local `PYTHON_TEST_TIMEOUT_MS` in
+  `test/python-parser.test.ts` and `test/cli.test.ts`.
 - `"npm install"` is a substring of `"pnpm install"`. When asserting on install commands,
   match the whole line or the whole code block, not the bare command.
