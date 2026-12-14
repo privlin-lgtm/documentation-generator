@@ -48,6 +48,20 @@ CI runs the steps in `.github/workflows/ci.yml` on every push and PR.
   anything else is thrown or reported.
 - No real API calls in tests. Inject a fake client or stub `fetch`.
 - Never read `.env` files or commit secrets.
-- One branch per change, PR into `master`.
+- Never read `ANTHROPIC_API_KEY`. Tests use the fakes in `test/helpers.ts`; only `--llm`
+  reads the key, at runtime.
+- One branch per change, PR into `master`. Never push to `master` directly.
 - Merge commits only, never squash or rebase.
 - Never merge your own PR.
+
+## Known pitfalls
+
+- npm 10.9.x crashes with an `edgesOut` error when it resolves vitest 4's peers. To add,
+  remove or upgrade a dependency, use `npx npm@11 install ...`. `npm ci` on npm 10 is fine.
+- Stay on vitest 4. vitest 5 needs Node `^22.12.0 || ^24.0.0 || >=26.0.0`, and CI runs
+  Node 20.
+- Tests that spawn Python need room for a cold interpreter start; vitest's 5 s default timed
+  out on CI. Give them the same 30 s timeout as the local `PYTHON_TEST_TIMEOUT_MS` in
+  `test/python-parser.test.ts` and `test/cli.test.ts`.
+- `"npm install"` is a substring of `"pnpm install"`. When asserting on install commands,
+  match the whole line or the whole code block, not the bare command.
