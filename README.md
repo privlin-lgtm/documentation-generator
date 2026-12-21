@@ -171,7 +171,7 @@ it doesn't just paste the docstring text below a heading.
      `--force` run; after that it is regenerated normally.
    - `docs/api/index.md` (an index) and `docs/api/modules/*.md` (one file per module)
 4. **Enhance (optional)** — with `--llm`, the static README draft and a
-   structure summary are sent to Claude (`claude-sonnet-5-5` unless
+   structure summary are sent to Claude (`claude-sonnet-5-6` unless
    `--model` says otherwise) to produce more readable prose. If this step
    fails (e.g. no API key), or Claude stops before finishing (a reply cut
    off at the output limit, or a refusal), the tool falls back to the
@@ -222,7 +222,7 @@ npm run dev -- generate <path-to-project>
 | `-o, --out <dir>`        | Output directory for API docs (relative to project root)                  | `docs/api` |
 | `--llm`                  | Enhance the README using the Claude API                                   | off        |
 | `--api-key <key>`        | Anthropic API key (overrides `ANTHROPIC_API_KEY`). Prefer the env var: a flag lands in shell history and the process list, and docgen warns when it's used | —          |
-| `--model <model>`        | Claude model used by `--llm` (ignored, with a warning, without it)                                              | `claude-sonnet-5-5` |
+| `--model <model>`        | Claude model used by `--llm` (ignored, with a warning, without it)                                              | `claude-sonnet-5-6` |
 | `--force`                | Overwrite an existing `README.md` that docgen didn't generate             | off        |
 | `--readme-only`          | Only generate `README.md`                                                 | off        |
 | `--api-only`             | Only generate API docs                                                    | off        |

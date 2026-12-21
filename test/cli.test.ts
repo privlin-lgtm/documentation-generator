@@ -371,16 +371,16 @@ describe("docgen generate (CLI): --llm", () => {
     });
   }
 
-  it("passes --model through to Claude and defaults to claude-sonnet-5-5", async () => {
+  it("passes --model through to Claude and defaults to claude-sonnet-5-6", async () => {
     const { client, calls } = fakeMessagesClient({ stop_reason: "end_turn", text: "# Enhanced" });
     await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
       await run(["generate", dir, "--lang", "javascript", "--llm"], { anthropicClient: client });
-      await run(["generate", dir, "--lang", "javascript", "--llm", "--model", "claude-opus-5-5"], {
+      await run(["generate", dir, "--lang", "javascript", "--llm", "--model", "claude-opus-5-6"], {
         anthropicClient: client,
       });
     });
 
-    expect(calls.map((c) => c.model)).toEqual(["claude-sonnet-5-5", "claude-opus-5-5"]);
+    expect(calls.map((c) => c.model)).toEqual(["claude-sonnet-5-6", "claude-opus-5-6"]);
   });
 
   it("does not call Claude when a hand-written README.md means nothing will be written", async () => {
@@ -444,7 +444,7 @@ describe("docgen generate (CLI): --llm", () => {
   it("warns that --model is ignored without --llm", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     await withTempDir({ "a.js": "export function f() {}\n" }, async (dir) => {
-      await run(["generate", dir, "--lang", "javascript", "--model", "claude-opus-5-5"]);
+      await run(["generate", dir, "--lang", "javascript", "--model", "claude-opus-5-6"]);
     });
 
     expect(warnSpy).toHaveBeenCalledWith(
