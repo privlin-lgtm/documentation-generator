@@ -11,7 +11,8 @@ import { generateStaticReadme } from "./generators/readme-generator.js";
 import {
   generateApiDocs,
   generateApiIndex,
-  isGeneratedModulePage,
+  generatedPageSource,
+  type ApiDocFile,
 } from "./generators/api-doc-generator.js";
 import {
   ClaudeReadmeEnhancer,
@@ -19,7 +20,7 @@ import {
   type MessagesClient,
 } from "./enhancers/claude-enhancer.js";
 import { hasGeneratedMarker, withGeneratedMarker } from "./core/generated-marker.js";
-import { readOptional } from "./core/fs-utils.js";
+import { fileExists, readOptional } from "./core/fs-utils.js";
 import { supportedLanguages } from "./parsers/registry.js";
 
 interface PlannedWrite {
@@ -44,18 +45,29 @@ async function fileMatches(filePath: string, expectedContent: string): Promise<b
   return (await readOptional(filePath)) === expectedContent;
 }
 
-async function findLeftoverPages(modulesDir: string, writes: PlannedWrite[]): Promise<string[]> {
-  const planned = new Set(writes.map((write) => write.filePath));
+async function findLeftoverPages(
+  rootDir: string,
+  modulesDir: string,
+  apiFiles: ApiDocFile[]
+): Promise<string[]> {
+  const currentPages = new Set(apiFiles.map((file) => file.relativePath));
+  const documentedSources = new Set(
+    apiFiles.map((file) => generatedPageSource(file.relativePath, file.content))
+  );
   const pages = await fg(["*.md", ...supportedLanguages().map((lang) => `${lang}/*.md`)], {
     cwd: modulesDir,
   });
 
   const leftovers: string[] = [];
   for (const page of pages.sort()) {
+    if (currentPages.has(page)) continue;
     const filePath = path.join(modulesDir, page);
-    if (planned.has(filePath)) continue;
     const content = await readOptional(filePath);
-    if (content !== null && isGeneratedModulePage(page, content)) leftovers.push(filePath);
+    const source = content === null ? null : generatedPageSource(page, content);
+    if (source === null) continue;
+
+    const moved = documentedSources.has(source);
+    if (moved || !(await fileExists(path.join(rootDir, source)))) leftovers.push(filePath);
   }
   return leftovers;
 }
@@ -161,6 +173,7 @@ export function createProgram(deps: ProgramDeps = {}): Command {
         console.log(pc.dim(`Found ${structure.modules.length} module(s).`));
 
         const writes: PlannedWrite[] = [];
+        const apiFiles = opts.readmeOnly ? [] : generateApiDocs(structure);
         const outDir = path.resolve(structure.rootDir, opts.out);
         const modulesDir = "modules";
 
@@ -190,8 +203,6 @@ export function createProgram(deps: ProgramDeps = {}): Command {
         }
 
         if (!opts.readmeOnly) {
-          const apiFiles = generateApiDocs(structure);
-
           for (const file of apiFiles) {
             writes.push({
               filePath: path.join(outDir, modulesDir, file.relativePath),
@@ -211,7 +222,7 @@ export function createProgram(deps: ProgramDeps = {}): Command {
           }
           const leftovers = opts.readmeOnly
             ? []
-            : await findLeftoverPages(path.join(outDir, modulesDir), writes);
+            : await findLeftoverPages(structure.rootDir, path.join(outDir, modulesDir), apiFiles);
 
           if (drifted.length > 0) {
             fail(`Docs are out of date (${drifted.length}/${writes.length} file(s) would change):`);
@@ -219,7 +230,7 @@ export function createProgram(deps: ProgramDeps = {}): Command {
           }
           if (leftovers.length > 0) {
             fail(
-              `Docs are out of date (${leftovers.length} leftover page(s) this run would not generate; ` +
+              `Docs are out of date (${leftovers.length} leftover page(s) for deleted or moved modules; ` +
                 "docgen never deletes files, so remove them by hand):"
             );
             for (const filePath of leftovers) console.error(pc.red(`  ${filePath}`));

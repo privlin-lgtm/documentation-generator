@@ -204,6 +204,52 @@ describe("docgen generate (CLI)", () => {
       });
     });
 
+    it("ignores pages of a language this run doesn't scan while their source exists", async () => {
+      const files = {
+        "a.js": "export function a() {}\n",
+        "c.ts": "export function c() {}\n",
+      };
+      await withTempDir(files, async (dir) => {
+        await run(["generate", dir, "--lang", "typescript"]);
+        await run(["generate", dir, "--lang", "javascript"]);
+
+        await run(["generate", dir, "--lang", "javascript", "--check"]);
+
+        expect(process.exitCode).toBe(0);
+      });
+    });
+
+    it("doesn't call the page of a module that fails to parse a leftover", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      await withTempDir(TWO_MODULES, async (dir) => {
+        await run(["generate", dir, "--lang", "javascript"]);
+        await writeFile(path.join(dir, "b.js"), "export function b( {\n");
+
+        await run(["generate", dir, "--lang", "javascript", "--check"]);
+
+        expect(process.exitCode).toBe(1);
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("would change"));
+        expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining("leftover"));
+      });
+    });
+
+    it("finds a leftover page checked out with CRLF line endings", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      await withTempDir(TWO_MODULES, async (dir) => {
+        const leftover = path.join(dir, "docs/api/modules/b.md");
+        await run(["generate", dir, "--lang", "javascript"]);
+        await rm(path.join(dir, "b.js"));
+        await run(["generate", dir, "--lang", "javascript"]);
+        const page = await readFile(leftover, "utf8");
+        await writeFile(leftover, page.replaceAll("\n", "\r\n"));
+
+        await run(["generate", dir, "--lang", "javascript", "--check"]);
+
+        expect(process.exitCode).toBe(1);
+      });
+    });
+
     it("ignores hand-written pages in the modules folder", async () => {
       await withTempDir(TWO_MODULES, async (dir) => {
         await run(["generate", dir, "--lang", "javascript"]);

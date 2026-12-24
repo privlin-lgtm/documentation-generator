@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   generateApiDocs,
   generateApiIndex,
-  isGeneratedModulePage,
+  generatedPageSource,
 } from "../src/generators/api-doc-generator.js";
 import type { FunctionInfo, ProjectStructure } from "../src/types.js";
 import { makeModule } from "./helpers.js";
@@ -121,8 +121,8 @@ describe("generateApiIndex", () => {
   });
 });
 
-describe("isGeneratedModulePage", () => {
-  it("recognises every page generateApiDocs writes", () => {
+describe("generatedPageSource", () => {
+  it("returns the source path of every page generateApiDocs writes", () => {
     const files = generateApiDocs({
       rootDir: "/project",
       languages: ["python", "javascript"],
@@ -138,16 +138,24 @@ describe("isGeneratedModulePage", () => {
           functions: [fn("b")],
           language: "javascript",
         }),
+        makeModule({
+          filePath: "/project/we`ird.js",
+          functions: [fn("c")],
+          language: "javascript",
+        }),
       ],
     });
 
     expect(files.map((file) => file.relativePath)).toEqual([
       "python/pkg.md",
       "javascript/src.cart.md",
+      "javascript/we`ird.md",
     ]);
-    for (const file of files) {
-      expect(isGeneratedModulePage(file.relativePath, file.content)).toBe(true);
-    }
+    expect(files.map((file) => generatedPageSource(file.relativePath, file.content))).toEqual([
+      "pkg/__init__.py",
+      "src/cart.js",
+      "we`ird.js",
+    ]);
   });
 
   it.each([
@@ -160,6 +168,6 @@ describe("isGeneratedModulePage", () => {
       "# `cart`\n\nSource: `the wiki`\n\nNotes.\n",
     ],
   ])("rejects a page that %s", (_reason, relativePath, content) => {
-    expect(isGeneratedModulePage(relativePath, content)).toBe(false);
+    expect(generatedPageSource(relativePath, content)).toBeNull();
   });
 });

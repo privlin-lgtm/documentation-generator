@@ -6,7 +6,7 @@ const SOURCE_EXTENSIONS = /\.(py|jsx?|mjs|cjs|tsx?|mts|cts)$/;
 /** Files whose module acts as a package's public surface (Python's __init__.py, JS/TS's index.js / index.ts). */
 const PACKAGE_ENTRY_STEM = /\.(__init__|index)$/;
 
-const MODULE_PAGE_HEADER = /^# `([^`\n]+)`\n\nSource: `([^`\n]+)`\n/;
+const MODULE_PAGE_HEADER = /^# `(.+)`\r?\n\r?\nSource: `(.+)`\r?\n/;
 
 function toModuleDottedName(rootDir: string, filePath: string): string {
   return dottedNameOf(path.relative(rootDir, filePath).replace(/\\/g, "/"));
@@ -104,11 +104,13 @@ export function generateApiDocs(structure: ProjectStructure): ApiDocFile[] {
     });
 }
 
-export function isGeneratedModulePage(relativePath: string, content: string): boolean {
+export function generatedPageSource(relativePath: string, content: string): string | null {
   const header = MODULE_PAGE_HEADER.exec(content);
-  if (!header) return false;
+  if (!header) return null;
   const [, title, source] = header;
-  return title === dottedNameOf(source) && path.basename(relativePath) === `${title}.md`;
+  const isGenerated =
+    title === dottedNameOf(source) && path.basename(relativePath) === `${title}.md`;
+  return isGenerated ? source : null;
 }
 
 /**
