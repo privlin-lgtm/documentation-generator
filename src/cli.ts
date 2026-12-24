@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { Command } from "commander";
+import fg from "fast-glob";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -7,7 +8,11 @@ import pc from "picocolors";
 import { scanProject } from "./core/project-scanner.js";
 import { readProjectMetadata } from "./core/project-metadata.js";
 import { generateStaticReadme } from "./generators/readme-generator.js";
-import { generateApiDocs, generateApiIndex } from "./generators/api-doc-generator.js";
+import {
+  generateApiDocs,
+  generateApiIndex,
+  isGeneratedModulePage,
+} from "./generators/api-doc-generator.js";
 import {
   ClaudeReadmeEnhancer,
   DEFAULT_MODEL,
@@ -37,6 +42,22 @@ function resolveLanguages(langOpt: string): string[] {
 
 async function fileMatches(filePath: string, expectedContent: string): Promise<boolean> {
   return (await readOptional(filePath)) === expectedContent;
+}
+
+async function findLeftoverPages(modulesDir: string, writes: PlannedWrite[]): Promise<string[]> {
+  const planned = new Set(writes.map((write) => write.filePath));
+  const pages = await fg(["*.md", ...supportedLanguages().map((lang) => `${lang}/*.md`)], {
+    cwd: modulesDir,
+  });
+
+  const leftovers: string[] = [];
+  for (const page of pages.sort()) {
+    const filePath = path.join(modulesDir, page);
+    if (planned.has(filePath)) continue;
+    const content = await readOptional(filePath);
+    if (content !== null && isGeneratedModulePage(page, content)) leftovers.push(filePath);
+  }
+  return leftovers;
 }
 
 async function isDirectory(dirPath: string): Promise<boolean> {
@@ -140,6 +161,8 @@ export function createProgram(deps: ProgramDeps = {}): Command {
         console.log(pc.dim(`Found ${structure.modules.length} module(s).`));
 
         const writes: PlannedWrite[] = [];
+        const outDir = path.resolve(structure.rootDir, opts.out);
+        const modulesDir = "modules";
 
         if (!opts.apiOnly) {
           const metadata = await readProjectMetadata(structure.rootDir);
@@ -168,8 +191,6 @@ export function createProgram(deps: ProgramDeps = {}): Command {
 
         if (!opts.readmeOnly) {
           const apiFiles = generateApiDocs(structure);
-          const outDir = path.resolve(structure.rootDir, opts.out);
-          const modulesDir = "modules";
 
           for (const file of apiFiles) {
             writes.push({
@@ -188,11 +209,22 @@ export function createProgram(deps: ProgramDeps = {}): Command {
           for (const write of writes) {
             if (!(await fileMatches(write.filePath, write.content))) drifted.push(write.filePath);
           }
+          const leftovers = opts.readmeOnly
+            ? []
+            : await findLeftoverPages(path.join(outDir, modulesDir), writes);
 
           if (drifted.length > 0) {
             fail(`Docs are out of date (${drifted.length}/${writes.length} file(s) would change):`);
             for (const filePath of drifted) console.error(pc.red(`  ${filePath}`));
-          } else {
+          }
+          if (leftovers.length > 0) {
+            fail(
+              `Docs are out of date (${leftovers.length} leftover page(s) this run would not generate; ` +
+                "docgen never deletes files, so remove them by hand):"
+            );
+            for (const filePath of leftovers) console.error(pc.red(`  ${filePath}`));
+          }
+          if (drifted.length === 0 && leftovers.length === 0) {
             console.log(pc.green(`Docs are up to date (checked ${writes.length} file(s)).`));
           }
           return;
