@@ -86,6 +86,11 @@ function fail(message: string): void {
   process.exitCode = 1;
 }
 
+function failWithFiles(message: string, filePaths: string[]): void {
+  fail(message);
+  for (const filePath of filePaths) console.error(pc.red(`  ${filePath}`));
+}
+
 /** Builds a fresh CLI program. Exported (rather than a module-level singleton)
  * so tests can invoke isolated runs without option state leaking between them. */
 export function createProgram(deps: ProgramDeps = {}): Command {
@@ -225,15 +230,17 @@ export function createProgram(deps: ProgramDeps = {}): Command {
             : await findLeftoverPages(structure.rootDir, path.join(outDir, modulesDir), apiFiles);
 
           if (drifted.length > 0) {
-            fail(`Docs are out of date (${drifted.length}/${writes.length} file(s) would change):`);
-            for (const filePath of drifted) console.error(pc.red(`  ${filePath}`));
+            failWithFiles(
+              `Docs are out of date (${drifted.length}/${writes.length} file(s) would change):`,
+              drifted
+            );
           }
           if (leftovers.length > 0) {
-            fail(
+            failWithFiles(
               `Docs are out of date (${leftovers.length} leftover page(s) for deleted or moved modules; ` +
-                "docgen never deletes files, so remove them by hand):"
+                "docgen never deletes files, so remove them by hand):",
+              leftovers
             );
-            for (const filePath of leftovers) console.error(pc.red(`  ${filePath}`));
           }
           if (drifted.length === 0 && leftovers.length === 0) {
             console.log(pc.green(`Docs are up to date (checked ${writes.length} file(s)).`));

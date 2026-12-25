@@ -148,13 +148,17 @@ describe("docgen generate (CLI)", () => {
       "b.js": "export function b() {}\n",
     };
 
+    async function deleteModuleAndRegenerate(dir: string, languages: string) {
+      await run(["generate", dir, "--lang", languages]);
+      await rm(path.join(dir, "b.js"));
+      await run(["generate", dir, "--lang", languages]);
+    }
+
     it("fails and names the page of a deleted module, without deleting it", async () => {
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       await withTempDir(TWO_MODULES, async (dir) => {
         const leftover = path.join(dir, "docs/api/modules/b.md");
-        await run(["generate", dir, "--lang", "javascript"]);
-        await rm(path.join(dir, "b.js"));
-        await run(["generate", dir, "--lang", "javascript"]);
+        await deleteModuleAndRegenerate(dir, "javascript");
 
         await run(["generate", dir, "--lang", "javascript", "--check"]);
 
@@ -190,12 +194,9 @@ describe("docgen generate (CLI)", () => {
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       const files = { ...TWO_MODULES, "c.ts": "export function c() {}\n" };
       await withTempDir(files, async (dir) => {
-        const args = ["generate", dir, "--lang", "javascript,typescript"];
-        await run(args);
-        await rm(path.join(dir, "b.js"));
-        await run(args);
+        await deleteModuleAndRegenerate(dir, "javascript,typescript");
 
-        await run([...args, "--check"]);
+        await run(["generate", dir, "--lang", "javascript,typescript", "--check"]);
 
         expect(process.exitCode).toBe(1);
         expect(errorSpy).toHaveBeenCalledWith(
@@ -238,9 +239,7 @@ describe("docgen generate (CLI)", () => {
       vi.spyOn(console, "error").mockImplementation(() => {});
       await withTempDir(TWO_MODULES, async (dir) => {
         const leftover = path.join(dir, "docs/api/modules/b.md");
-        await run(["generate", dir, "--lang", "javascript"]);
-        await rm(path.join(dir, "b.js"));
-        await run(["generate", dir, "--lang", "javascript"]);
+        await deleteModuleAndRegenerate(dir, "javascript");
         const page = await readFile(leftover, "utf8");
         await writeFile(leftover, page.replaceAll("\n", "\r\n"));
 
@@ -265,9 +264,7 @@ describe("docgen generate (CLI)", () => {
 
     it("ignores leftover pages with --readme-only", async () => {
       await withTempDir(TWO_MODULES, async (dir) => {
-        await run(["generate", dir, "--lang", "javascript"]);
-        await rm(path.join(dir, "b.js"));
-        await run(["generate", dir, "--lang", "javascript"]);
+        await deleteModuleAndRegenerate(dir, "javascript");
 
         await run(["generate", dir, "--lang", "javascript", "--check", "--readme-only"]);
 
