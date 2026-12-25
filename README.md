@@ -226,7 +226,7 @@ npm run dev -- generate <path-to-project>
 | `--force`                | Overwrite an existing `README.md` that docgen didn't generate             | off        |
 | `--readme-only`          | Only generate `README.md`                                                 | off        |
 | `--api-only`             | Only generate API docs                                                    | off        |
-| `--check`                | Compare generated docs against what's on disk; exit 1 on drift, write nothing. Can't be combined with `--llm`; for a README written with `--llm`, use `--check --api-only` | off    |
+| `--check`                | Compare generated docs against what's on disk; exit 1 on drift, write nothing. Also fails on leftover API pages for deleted or moved modules, and lists them for you to delete. Can't be combined with `--llm`; for a README written with `--llm`, use `--check --api-only` | off    |
 
 ### Examples
 
