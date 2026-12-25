@@ -138,7 +138,7 @@ export function createProgram(deps: ProgramDeps = {}): Command {
       }
 
       if (!opts.model.trim()) {
-        return fail("--model needs a model name, e.g. claude-sonnet-5-5.");
+        return fail("--model needs a model name, e.g. claude-sonnet-5-6.");
       }
 
       if (command.getOptionValueSource("model") === "cli" && !opts.llm) {
