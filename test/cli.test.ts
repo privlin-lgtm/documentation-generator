@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProgram, type ProgramDeps } from "../src/cli.js";
@@ -139,6 +139,137 @@ describe("docgen generate (CLI)", () => {
       expect(process.exitCode).toBe(1);
       expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("EISDIR"));
       expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining("out of date"));
+    });
+  });
+
+  describe("--check with leftover module pages", () => {
+    const TWO_MODULES = {
+      "a.js": "export function a() {}\n",
+      "b.js": "export function b() {}\n",
+    };
+
+    async function deleteModuleAndRegenerate(dir: string, languages: string) {
+      await run(["generate", dir, "--lang", languages]);
+      await rm(path.join(dir, "b.js"));
+      await run(["generate", dir, "--lang", languages]);
+    }
+
+    it("fails and names the page of a deleted module, without deleting it", async () => {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      await withTempDir(TWO_MODULES, async (dir) => {
+        const leftover = path.join(dir, "docs/api/modules/b.md");
+        await deleteModuleAndRegenerate(dir, "javascript");
+
+        await run(["generate", dir, "--lang", "javascript", "--check"]);
+
+        expect(process.exitCode).toBe(1);
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("1 leftover page(s)"));
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(leftover));
+        expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining("would change"));
+        await expect(readFile(leftover, "utf8")).resolves.toContain("Source: `b.js`");
+      });
+    });
+
+    it("reports pages left at the old path once pages move into per-language folders", async () => {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      await withTempDir({ "a.js": "export function a() {}\n" }, async (dir) => {
+        const args = ["generate", dir, "--lang", "javascript,typescript"];
+        await run(args);
+        await writeFile(path.join(dir, "c.ts"), "export function c() {}\n");
+        await run(args);
+
+        await run([...args, "--check"]);
+
+        expect(process.exitCode).toBe(1);
+        expect(errorSpy).toHaveBeenCalledWith(
+          expect.stringContaining(path.join(dir, "docs/api/modules/a.md"))
+        );
+        expect(errorSpy).not.toHaveBeenCalledWith(
+          expect.stringContaining(path.join(dir, "docs/api/modules/javascript/a.md"))
+        );
+      });
+    });
+
+    it("reports a leftover page inside a per-language folder", async () => {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const files = { ...TWO_MODULES, "c.ts": "export function c() {}\n" };
+      await withTempDir(files, async (dir) => {
+        await deleteModuleAndRegenerate(dir, "javascript,typescript");
+
+        await run(["generate", dir, "--lang", "javascript,typescript", "--check"]);
+
+        expect(process.exitCode).toBe(1);
+        expect(errorSpy).toHaveBeenCalledWith(
+          expect.stringContaining(path.join(dir, "docs/api/modules/javascript/b.md"))
+        );
+      });
+    });
+
+    it("ignores pages of a language this run doesn't scan while their source exists", async () => {
+      const files = {
+        "a.js": "export function a() {}\n",
+        "c.ts": "export function c() {}\n",
+      };
+      await withTempDir(files, async (dir) => {
+        await run(["generate", dir, "--lang", "typescript"]);
+        await run(["generate", dir, "--lang", "javascript"]);
+
+        await run(["generate", dir, "--lang", "javascript", "--check"]);
+
+        expect(process.exitCode).toBe(0);
+      });
+    });
+
+    it("doesn't call the page of a module that fails to parse a leftover", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      await withTempDir(TWO_MODULES, async (dir) => {
+        await run(["generate", dir, "--lang", "javascript"]);
+        await writeFile(path.join(dir, "b.js"), "export function b( {\n");
+
+        await run(["generate", dir, "--lang", "javascript", "--check"]);
+
+        expect(process.exitCode).toBe(1);
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("would change"));
+        expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining("leftover"));
+      });
+    });
+
+    it("finds a leftover page checked out with CRLF line endings", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      await withTempDir(TWO_MODULES, async (dir) => {
+        const leftover = path.join(dir, "docs/api/modules/b.md");
+        await deleteModuleAndRegenerate(dir, "javascript");
+        const page = await readFile(leftover, "utf8");
+        await writeFile(leftover, page.replaceAll("\n", "\r\n"));
+
+        await run(["generate", dir, "--lang", "javascript", "--check"]);
+
+        expect(process.exitCode).toBe(1);
+      });
+    });
+
+    it("ignores hand-written pages in the modules folder", async () => {
+      await withTempDir(TWO_MODULES, async (dir) => {
+        await run(["generate", dir, "--lang", "javascript"]);
+        const modulesDir = path.join(dir, "docs/api/modules");
+        await writeFile(path.join(modulesDir, "guide.md"), "# Guide\n\nStart here.\n");
+        await writeFile(path.join(modulesDir, "b-notes.md"), "# `b`\n\nNotes about `b.js`.\n");
+
+        await run(["generate", dir, "--lang", "javascript", "--check"]);
+
+        expect(process.exitCode).toBe(0);
+      });
+    });
+
+    it("ignores leftover pages with --readme-only", async () => {
+      await withTempDir(TWO_MODULES, async (dir) => {
+        await deleteModuleAndRegenerate(dir, "javascript");
+
+        await run(["generate", dir, "--lang", "javascript", "--check", "--readme-only"]);
+
+        expect(process.exitCode).toBe(0);
+      });
     });
   });
 

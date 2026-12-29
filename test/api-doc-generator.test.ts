@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { generateApiDocs, generateApiIndex } from "../src/generators/api-doc-generator.js";
+import {
+  generateApiDocs,
+  generateApiIndex,
+  generatedPageSource,
+} from "../src/generators/api-doc-generator.js";
 import type { FunctionInfo, ProjectStructure } from "../src/types.js";
 import { makeModule } from "./helpers.js";
 
@@ -114,5 +118,56 @@ describe("generateApiIndex", () => {
 
   it("reports no documented modules for an empty list", () => {
     expect(generateApiIndex([], "modules")).toContain("No documented modules");
+  });
+});
+
+describe("generatedPageSource", () => {
+  it("returns the source path of every page generateApiDocs writes", () => {
+    const files = generateApiDocs({
+      rootDir: "/project",
+      languages: ["python", "javascript"],
+      modules: [
+        makeModule({
+          filePath: "/project/pkg/__init__.py",
+          functions: [fn("a")],
+          language: "python",
+        }),
+        makeModule({
+          filePath: "/project/src/cart.js",
+          docstring: "Cart helpers.",
+          functions: [fn("b")],
+          language: "javascript",
+        }),
+        makeModule({
+          filePath: "/project/we`ird.js",
+          functions: [fn("c")],
+          language: "javascript",
+        }),
+      ],
+    });
+
+    expect(files.map((file) => file.relativePath)).toEqual([
+      "python/pkg.md",
+      "javascript/src.cart.md",
+      "javascript/we`ird.md",
+    ]);
+    expect(files.map((file) => generatedPageSource(file.relativePath, file.content))).toEqual([
+      "pkg/__init__.py",
+      "src/cart.js",
+      "we`ird.js",
+    ]);
+  });
+
+  it.each([
+    ["has no docgen header", "guide.md", "# Guide\n\nStart here.\n"],
+    ["has no Source line", "cart.md", "# `cart`\n\nNotes about the cart.\n"],
+    ["is named after something else", "cart-notes.md", "# `cart`\n\nSource: `cart.js`\n\nNotes.\n"],
+    [
+      "has a Source that isn't that module",
+      "cart.md",
+      "# `cart`\n\nSource: `the wiki`\n\nNotes.\n",
+    ],
+  ])("rejects a page that %s", (_reason, relativePath, content) => {
+    expect(generatedPageSource(relativePath, content)).toBeNull();
   });
 });
