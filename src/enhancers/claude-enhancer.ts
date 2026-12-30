@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { ProjectStructure } from "../types.js";
 import type { ReadmeEnhancer } from "./enhancer.interface.js";
 
-export const DEFAULT_MODEL = "claude-sonnet-5-5";
+export const DEFAULT_MODEL = "claude-sonnet-5-6";
 
 const MAX_TOKENS = 16000;
 

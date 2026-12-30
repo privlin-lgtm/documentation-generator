@@ -43,7 +43,7 @@ export function fakeMessage(reply: { stop_reason: string; text?: string }) {
     id: "msg_test",
     type: "message",
     role: "assistant",
-    model: "claude-sonnet-5-5",
+    model: "claude-sonnet-5-6",
     stop_reason: reply.stop_reason,
     stop_sequence: null,
     content: reply.text === undefined ? [] : [{ type: "text", text: reply.text }],
